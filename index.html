@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<!-- AYKENT AIDAT PANELİ — v3.10.3 TEST | Tek akışlı sade sayfa (sekmesiz). Temel: v3.8.17 işlevleri + v3.9.x özet/grafik. -->
+<!-- AYKENT AIDAT PANELİ — v3.10.4 TEST | Tek akışlı sade sayfa (sekmesiz). Temel: v3.8.17 işlevleri + v3.9.x özet/grafik. -->
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
     <meta name="theme-color" content="#1A2B48">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -193,7 +194,7 @@
         .info-text{font-size:14px;font-weight:500;}
         .kicker{font-weight:600;letter-spacing:.1px;}
         .annual-total{font-weight:800;}
-        .annual-caption{font-weight:500;}
+        .annual-caption{font-weight:500;color:#475569;}
         .monthly strong{font-weight:700;}
         .st-head{font-weight:500;}
         .st-head strong{font-weight:700;}
@@ -207,7 +208,7 @@
         th{font-weight:600;}
         td{font-weight:600;}
         td:first-child{font-weight:600;}
-        tr.gelecek-ay td:first-child{color:#64748b;font-weight:500;}
+        tr.gelecek-ay td:first-child{color:#475569;font-weight:500;}
         .bu-ay{font-size:13px;font-weight:600;}
         .whatsapp-btn{font-weight:700;}
         .bildirim-btn{font-weight:700;}
@@ -225,6 +226,8 @@
             .box .small{font-size:14px;}
             .hero{padding-top:calc(20px + env(safe-area-inset-top,0px));}
         }
+        td.muted{color:#475569;}
+        .yellow .big{color:#854d0e;}
         /* ─── /v3.10.3 ─── */
 
         /* ── Ana ekrana ekleme kutusu ── */
@@ -563,13 +566,20 @@
                 }
                 if(!cacheRender) lokalPanelCacheSil_(panelKod);
                 hataKapat_();
-                showError("Kayıt Bulunamadı", mesaj + " Lütfen bilgilerinizi kontrol ediniz.");
+                // Bağlantı/kayıt sorunu ile geçici sistem sorununu ayır: sakin "kaydım silindi" sanmasın.
+                if(!hataCacheIleBastirilabilir_(mesaj)) {
+                    showError("Bağlantı geçersiz", mesaj + " Lütfen site yönetimi ile görüşünüz.");
+                } else {
+                    showError("Sistem şu an yanıt veremiyor", "Lütfen birkaç dakika sonra tekrar deneyiniz veya site yönetimi ile görüşünüz.");
+                }
                 return;
             }
 
             hataKapat_();
+            var hamVeri = null;
+            if(!cacheRender) { try { hamVeri = JSON.parse(JSON.stringify(data)); } catch(e) { hamVeri = null; } }
             data = guvenliPanelVerisi(data);
-            if(!cacheRender) lokalPanelCacheYaz_(panelKod, data);
+            if(!cacheRender && hamVeri) lokalPanelCacheYaz_(panelKod, hamVeri);
 
             var cariYil = panelYiliniAl_(data);
             var oncekiYil = cariYil - 1;
@@ -716,6 +726,7 @@
         var bildirimBekliyor = false;
         var bildirimZamanlayici = null;
         var bildirimScript = null;
+        var BILDIRIM_GORUNUR_MS = 3 * 24 * 60 * 60 * 1000;
 
         function bildirimAnahtari_() { return 'aykent_bildirim_son_' + String(panelKod || ''); }
 
@@ -740,7 +751,17 @@
             alan.hidden = !data.bildirimAktif;
             if(!data.bildirimAktif) return;
             var son = '';
-            try { son = localStorage.getItem(bildirimAnahtari_()) || ''; } catch(e) {}
+            try {
+                var ham = localStorage.getItem(bildirimAnahtari_());
+                if(ham) {
+                    var kayit = null;
+                    try { kayit = JSON.parse(ham); } catch(e2) { kayit = null; }
+                    var z = kayit ? Number(kayit.t) : NaN;
+                    // Yalnızca son 3 gün gösterilir; eski biçim veya süresi dolmuş kayıt silinir.
+                    if(kayit && kayit.z && isFinite(z) && Date.now() >= z && Date.now() - z < BILDIRIM_GORUNUR_MS) son = String(kayit.z);
+                    else localStorage.removeItem(bildirimAnahtari_());
+                }
+            } catch(e) {}
             if(son && !bildirimBekliyor) bildirimDurumYaz_('Son bildiriminiz: ' + son + ' · Yönetim kontrol edecek.', 'ok');
         }
 
@@ -754,7 +775,7 @@
             if(btn) btn.disabled = false;
             bildirimOnayGoster_(false);
             bildirimDurumYaz_(metin, basarili ? 'ok' : 'hata');
-            if(basarili && kaydet) { try { localStorage.setItem(bildirimAnahtari_(), kaydet); } catch(e) {} }
+            if(basarili && kaydet) { try { localStorage.setItem(bildirimAnahtari_(), JSON.stringify({z: kaydet, t: Date.now()})); } catch(e) {} }
         }
 
         function bildirimGonder_() {
@@ -930,7 +951,10 @@
             if(!card) return;
             if(!data.grafikVerisiVar) { card.hidden = true; return; }
 
-            function tl(v) { return Math.round(v).toLocaleString('tr-TR') + ' TL'; }
+            function tl(v) {
+                var tam = Math.abs(v - Math.round(v)) < 0.005;
+                return v.toLocaleString('tr-TR', {minimumFractionDigits: tam ? 0 : 2, maximumFractionDigits: 2}) + ' TL';
+            }
             var annualRow = document.getElementById('accrual-annual-row');
             var status = document.getElementById('accrual-status');
             var muafMesaj = document.getElementById('accrual-muaf');
@@ -1086,6 +1110,7 @@
             document.body.appendChild(e);
             e.focus();
             e.select();
+            try { e.setSelectionRange(0, e.value.length); } catch(x0) {}
             try {
                 var ok = document.execCommand("copy");
                 toast(ok ? "Kopyalandı" : "Kopyalanamadı · Metne uzun basıp kopyalayın");
@@ -1147,7 +1172,12 @@
         var uygulamaIci = ios && !/Safari/i.test(ua);
 
         var dismissedKey = 'aykent_pwa_install_dismissed_v1';
-        try { if (localStorage.getItem(dismissedKey) === '1') return; } catch (e) {}
+        var KAPAT_SURESI_MS = 30 * 24 * 60 * 60 * 1000;
+        try {
+            // Kapatılınca 30 gün gösterilmez (eski '1' değeri geçersiz sayılır, kutu bir kez daha çıkar).
+            var kapatildi = Number(localStorage.getItem(dismissedKey));
+            if (kapatildi > 1 && Date.now() >= kapatildi && Date.now() - kapatildi < KAPAT_SURESI_MS) return;
+        } catch (e) {}
 
         function goster(metin, dugme, yeniMod) {
             mod = yeniMod;
@@ -1182,7 +1212,7 @@
             promptEvent = null;
         });
 
-        button.addEventListener('click', async function () {
+        button.addEventListener('click', function () {
             if (mod === 'ios') {
                 steps.hidden = !steps.hidden;
                 return;
@@ -1192,18 +1222,16 @@
                 return;
             }
             if (mod === 'android' && promptEvent) {
-                try {
-                    promptEvent.prompt();
-                    await promptEvent.userChoice;
-                } catch (e) {}
+                var pe = promptEvent;
                 promptEvent = null;
-                gizle();
+                try { pe.prompt(); } catch (e) {}
+                Promise.resolve(pe.userChoice).catch(function () {}).then(gizle);
             }
         });
 
         close.addEventListener('click', function () {
             gizle();
-            try { localStorage.setItem(dismissedKey, '1'); } catch (e) {}
+            try { localStorage.setItem(dismissedKey, String(Date.now())); } catch (e) {}
         });
     })();
     </script>
