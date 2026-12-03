@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- AYKENT AIDAT PANELİ — v3.10.4 TEST | Tek akışlı sade sayfa (sekmesiz). Temel: v3.8.17 işlevleri + v3.9.x özet/grafik. -->
+<!-- AYKENT AIDAT PANELİ — v3.10.6 TEST | Tek akışlı sade sayfa (sekmesiz). Temel: v3.8.17 işlevleri + v3.9.x özet/grafik. -->
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
@@ -230,6 +230,21 @@
         .yellow .big{color:#854d0e;}
         /* ─── /v3.10.3 ─── */
 
+        /* Durum görüntüsü paylaşımı */
+        .goruntu{margin:12px 10px 0;text-align:center;}
+        .goruntu-btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;padding:10px 14px;background:#fff;color:var(--navy);border:2px solid var(--navy);border-radius:16px;font-size:17px;font-weight:700;cursor:pointer;font-family:inherit;}
+        .goruntu-btn:active{transform:translateY(1px);}
+        .goruntu-btn:focus-visible,.goruntu-a:focus-visible,.goruntu-kapat:focus-visible{outline:3px solid var(--gold);outline-offset:2px;}
+        .goruntu-not{margin-top:8px;font-size:14px;line-height:1.4;color:#475569;font-weight:500;}
+        .goruntu-ov{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.65);display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:16px 12px;}
+        .goruntu-ov[hidden]{display:none;}
+        .goruntu-kutu{width:100%;max-width:440px;background:#fff;border-radius:18px;padding:14px;text-align:center;}
+        .goruntu-yazi{font-size:14px;line-height:1.45;color:#334155;font-weight:500;margin-bottom:10px;}
+        .goruntu-img{display:block;width:100%;height:auto;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:12px;}
+        .goruntu-a{display:flex;align-items:center;justify-content:center;min-height:50px;margin-bottom:8px;background:var(--navy);color:#f4d47c;border-radius:14px;font-size:16px;font-weight:700;text-decoration:none;}
+        .goruntu-a[hidden]{display:none;}
+        .goruntu-kapat{width:100%;min-height:48px;border:0;border-radius:14px;background:#eef1f6;color:#101827;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;}
+
         /* ── Ana ekrana ekleme kutusu ── */
         #aykent-pwa-install{position:fixed;z-index:900;bottom:12px;left:12px;right:12px;max-width:500px;margin:auto;padding:14px;background:#fff;color:#101827;border:1px solid #d7deea;border-radius:14px;box-shadow:0 4px 20px rgba(0,0,0,.18);font:600 15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;}
         #aykent-pwa-install[hidden]{display:none;}
@@ -363,6 +378,10 @@
                         Yöneticiye WhatsApp'tan Yaz
                     </a>
                 </div>
+                <div class="goruntu" id="goruntu-alan">
+                    <button type="button" id="goruntu-btn" class="goruntu-btn">Durumumu görüntü olarak paylaş</button>
+                    <p class="goruntu-not">Sorunuz varsa, gördüğünüz durumu resim olarak yöneticiye gönderebilirsiniz.</p>
+                </div>
             </main>
 
             <footer id="panel-footer" class="footer">
@@ -374,6 +393,16 @@
     </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true">Kopyalandı</div>
+
+    <div id="goruntu-ov" class="goruntu-ov" role="dialog" aria-modal="true" aria-label="Durum görüntüsü" hidden>
+        <div class="goruntu-kutu">
+            <p class="goruntu-yazi">Resmi kaydedip paylaşabilirsiniz. Telefonunuz doğrudan paylaşmıyorsa resme uzun basıp kaydedin.</p>
+            <img id="goruntu-img" class="goruntu-img" alt="Aidat durumu görüntüsü">
+            <a id="goruntu-indir" class="goruntu-a" href="#" download="aidat-durumu.png">Resmi kaydet</a>
+            <a id="goruntu-wa" class="goruntu-a" href="#" target="_blank" rel="noopener noreferrer" hidden>Yöneticiye metin olarak gönder</a>
+            <button type="button" id="goruntu-kapat" class="goruntu-kapat">Kapat</button>
+        </div>
+    </div>
 
     <script>
         // ⚙️ Apps Script Web App /exec adresi (GitHub WEB_APP_URL ile karıştırma).
@@ -594,6 +623,8 @@
             notuVeTabloyuOlustur_(data);
             whatsappGuncelle_(data);
             bildirimAlaniniGuncelle_(data);
+            sonPanelVerisi = data;
+            setTimeout(durumDosyasiHazirla_, 250);
 
             document.getElementById('panel-guncelleme').textContent = "Son güncelleme: " + data.guncellemeTarihi + (cacheRender ? " · güncel kontrol ediliyor" : "");
             // Sistem dondurulmuşsa (sunucuda HESAP_TARIHI doluysa) bilgilendirme satırı gösterilir.
@@ -828,6 +859,271 @@
                 });
                 vazgec.addEventListener('click', function() { bildirimOnayGoster_(false); btn.focus(); });
                 gonder.addEventListener('click', bildirimGonder_);
+            }
+            if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bagla);
+            else bagla();
+        })();
+
+        // ── Durum görüntüsü: sayfa DOM'undan değil, veriden doğrudan çizilir (kütüphane yok, her telefonda aynı çıktı) ──
+        // İçerik: daire bilgisi, özet kutuları, kişiye özel not (varsa), aylık ödeme tablosu, güncelleme saati. IBAN ve link kodu YOKTUR.
+        var sonPanelVerisi = null;
+        var durumDosya = null;
+        var durumUrl = '';
+        var DURUM_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif";
+
+        function dFont_(agirlik, px) { return agirlik + ' ' + px + 'px ' + DURUM_FONT; }
+
+        function dKutu_(c, x, y, w, h, r) {
+            c.beginPath();
+            c.moveTo(x + r, y);
+            c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+            c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+            c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y);
+            c.closePath();
+        }
+
+        // Metni verilen genişliğe sığdırır: önce yazıyı küçültür, yetmezse sonunu "…" ile keser.
+        function dSigdir_(c, metin, agirlik, px, enAz, maxW) {
+            metin = String(metin || '');
+            for(var p = px; p > enAz; p--) {
+                c.font = dFont_(agirlik, p);
+                if(c.measureText(metin).width <= maxW) return {px: p, metin: metin};
+            }
+            c.font = dFont_(agirlik, enAz);
+            if(c.measureText(metin).width <= maxW) return {px: enAz, metin: metin};
+            while(metin.length > 1 && c.measureText(metin + '…').width > maxW) metin = metin.slice(0, -1);
+            return {px: enAz, metin: metin + '…'};
+        }
+
+        function dYaz_(c, metin, x, y, agirlik, px, enAz, maxW, renk, hiza) {
+            var s = dSigdir_(c, metin, agirlik, px, enAz, maxW);
+            c.font = dFont_(agirlik, s.px);
+            c.fillStyle = renk;
+            c.textAlign = hiza || 'left';
+            c.textBaseline = 'middle';
+            c.fillText(s.metin, x, y);
+        }
+
+        // Metni genişliğe göre satırlara böler; yazarın satır sonlarını korur, çok uzun kelimeyi parçalar, en çok maxSatir satır döndürür.
+        function dSar_(c, metin, agirlik, px, maxW, maxSatir) {
+            c.font = dFont_(agirlik, px);
+            var out = [];
+            String(metin || '').split(/\r?\n/).forEach(function(para) {
+                para = para.trim();
+                if(!para) return;
+                var satir = '';
+                para.split(/\s+/).forEach(function(k) {
+                    var dene = satir ? satir + ' ' + k : k;
+                    if(c.measureText(dene).width <= maxW) { satir = dene; return; }
+                    if(satir) out.push(satir);
+                    while(c.measureText(k).width > maxW && k.length > 1) {
+                        var n = k.length;
+                        while(n > 1 && c.measureText(k.slice(0, n)).width > maxW) n--;
+                        out.push(k.slice(0, n));
+                        k = k.slice(n);
+                    }
+                    satir = k;
+                });
+                if(satir) out.push(satir);
+            });
+            if(out.length > maxSatir) {
+                out = out.slice(0, maxSatir);
+                out[maxSatir - 1] = out[maxSatir - 1].replace(/\s+$/, '') + '…';
+            }
+            return out;
+        }
+
+        function dSimdi_() {
+            try {
+                return new Intl.DateTimeFormat('tr-TR', {timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date()).replace(',', '');
+            } catch(e) { return ''; }
+        }
+
+        function durumGoruntusuCiz_(data) {
+            var W = 540, S = 2, PAD = 20;
+            var satirlar = Array.isArray(data.tablo) ? data.tablo : [];
+            var satirH = 34;
+            // Kişiye özel not (varsa) tablonun üstünde gösterilir.
+            var notMetni = (data.notlar || '').trim();
+            if(notMetni === '0') notMetni = '';
+            var olc = document.createElement('canvas').getContext('2d');
+            var notSatirlar = notMetni ? dSar_(olc, notMetni, '500', 14, W - 2 * PAD - 32, 10) : [];
+            var notH = notSatirlar.length ? 38 + notSatirlar.length * 20 + 6 : 0;
+            var yTH = 354 + (notH ? notH + 12 : 0);      // tablo başlığının üst kenarı
+            var yTabBas = yTH + 34;
+            var yBitis = yTabBas + satirlar.length * satirH;
+            var H = yBitis + 18 + 86;
+
+            var cv = document.createElement('canvas');
+            cv.width = W * S;
+            cv.height = H * S;
+            var c = cv.getContext('2d');
+            c.scale(S, S);
+            c.fillStyle = '#ffffff';
+            c.fillRect(0, 0, W, H);
+
+            // Başlık
+            c.fillStyle = '#1A2B48';
+            c.fillRect(0, 0, W, 96);
+            c.fillStyle = '#d6b25e';
+            c.fillRect(0, 93, W, 3);
+            dYaz_(c, basHarfBuyuk_(data.blok) + ' · Daire ' + data.daire, W / 2, 38, '700', 26, 16, W - 2 * PAD, '#f4d47c', 'center');
+            dYaz_(c, data.isim, W / 2, 68, '500', 17, 12, W - 2 * PAD, '#e2e8f0', 'center');
+
+            // Özet kutuları
+            dYaz_(c, 'Aidat özeti', PAD, 120, '700', 16, 14, W - 2 * PAD, '#1A2B48', 'left');
+            var T = {
+                g: {bg: '#e3f8eb', lb: '#14532d', dg: '#166534', ln: '#a7dfbd', k: 1},
+                d: {bg: '#ffe7eb', lb: '#9f1239', dg: '#be123c', ln: '#f3b5c2', k: 1},
+                n: {bg: '#edf1f6', lb: '#334155', dg: '#475569', ln: '#cbd5e1', k: 1},
+                y: {bg: '#fff3cf', lb: '#854d0e', dg: '#854d0e', ln: '#f0d28b', k: 1},
+                p: {bg: '#ffe0e6', lb: '#9f1239', dg: '#be123c', ln: '#e11d48', k: 2}
+            };
+            var kutular = [
+                [etiketDuzelt_(data.etiketOdenen), temizleKurus(data.odenenYil), 'g'],
+                data.borcYilRaw > 0 ? [etiketDuzelt_(data.etiketBorc), temizleKurus(data.borcYil), 'd'] : [etiketDuzelt_(data.etiketBorc), '0 TL', 'g'],
+                data.devirRaw > 0 ? [etiketDuzelt_(data.etiketDevir), temizleKurus(data.devir), 'y'] : [etiketDuzelt_(data.etiketDevir), 'Borç yok', 'n'],
+                data.toplamBorcRaw <= 0 ? ['Toplam borç', 'Borç yok', 'g'] : ['Toplam borç', temizleKurus(data.toplamBorc), 'p']
+            ];
+            var kw = (W - 2 * PAD - 12) / 2, kh = 78;
+            kutular.forEach(function(k, i) {
+                var x = PAD + (i % 2) * (kw + 12), y = 136 + Math.floor(i / 2) * (kh + 12), s = T[k[2]];
+                dKutu_(c, x, y, kw, kh, 12);
+                c.fillStyle = s.bg; c.fill();
+                c.lineWidth = s.k; c.strokeStyle = s.ln; c.stroke();
+                dYaz_(c, k[0], x + kw / 2, y + 24, '600', 14, 11, kw - 16, s.lb, 'center');
+                dYaz_(c, k[1], x + kw / 2, y + 54, '800', 24, 14, kw - 16, s.dg, 'center');
+            });
+
+            // Aylık ödeme tablosu
+            dYaz_(c, 'Aylık ödeme durumu', PAD, 338, '700', 16, 14, W - 2 * PAD, '#1A2B48', 'left');
+            if(notH) {
+                c.fillStyle = '#fff7ed';
+                c.fillRect(PAD, 354, W - 2 * PAD, notH);
+                c.fillStyle = '#d6b25e';
+                c.fillRect(PAD, 354, 5, notH);
+                dYaz_(c, 'Size özel not', PAD + 18, 354 + 18, '700', 14, 12, W - 2 * PAD - 32, '#9a3412', 'left');
+                notSatirlar.forEach(function(s, i) {
+                    dYaz_(c, s, PAD + 18, 354 + 42 + i * 20, '500', 14, 14, W - 2 * PAD - 32, '#9a3412', 'left');
+                });
+            }
+            var tx = PAD, tw = W - 2 * PAD, c1 = 180, c2 = 130;
+            c.fillStyle = '#1A2B48';
+            c.fillRect(tx, yTH, tw, 34);
+            dYaz_(c, 'Ay', tx + 14, yTH + 17, '700', 15, 12, c1 - 20, '#f4d47c', 'left');
+            dYaz_(c, 'Aidat', tx + c1 + c2 / 2, yTH + 17, '700', 15, 12, c2 - 10, '#f4d47c', 'center');
+            dYaz_(c, 'Ek', tx + c1 + c2 + (tw - c1 - c2) / 2, yTH + 17, '700', 15, 12, tw - c1 - c2 - 10, '#f4d47c', 'center');
+
+            var aktifAy = panelAyiniAl_(data);
+            satirlar.forEach(function(r, i) {
+                var y = yTabBas + i * satirH, ayNo = ayMetniniNormalizeEt_(r.ay);
+                var bu = ayNo === aktifAy, gelecek = ayNo > aktifAy;
+                c.fillStyle = bu ? '#dbeafe' : '#F8F9FA';
+                c.fillRect(tx, y, c1, satirH);
+                [[r.aidatClass, r.aidatText, tx + c1, c2], [r.ekClass, r.ekText, tx + c1 + c2, tw - c1 - c2]].forEach(function(h) {
+                    c.fillStyle = h[0] === 'paid' ? '#E8F5E9' : (h[0] === 'muted' ? '#f1f5f9' : '#ffffff');
+                    c.fillRect(h[2], y, h[3], satirH);
+                    dYaz_(c, temizleKurus(h[1]), h[2] + h[3] / 2, y + satirH / 2, '700', 14, 11, h[3] - 10,
+                          h[0] === 'paid' ? '#166534' : (h[0] === 'muted' ? '#475569' : '#475569'), 'center');
+                });
+                dYaz_(c, basHarfBuyuk_(r.ay) + (bu ? ' · bu ay' : ''), tx + 14, y + satirH / 2, bu ? '800' : '700', 14, 11, c1 - 20,
+                      bu ? '#1d4ed8' : (gelecek ? '#475569' : '#111827'), 'left');
+                c.fillStyle = '#e6e9ef';
+                c.fillRect(tx, y + satirH - 1, tw, 1);
+                if(bu) { c.lineWidth = 2; c.strokeStyle = '#2563eb'; c.strokeRect(tx + 1, y + 1, tw - 2, satirH - 2); }
+            });
+            c.lineWidth = 1; c.strokeStyle = '#d9dee6';
+            c.strokeRect(tx + 0.5, yTH + 0.5, tw - 1, yBitis - yTH - 1);
+
+            // Alt bilgi
+            var yF = yBitis + 18;
+            c.fillStyle = '#e6e9ef';
+            c.fillRect(PAD, yF, W - 2 * PAD, 1);
+            dYaz_(c, 'Son güncelleme: ' + data.guncellemeTarihi, W / 2, yF + 24, '600', 14, 11, W - 2 * PAD, '#334155', 'center');
+            dYaz_(c, 'Görüntü alındı: ' + dSimdi_(), W / 2, yF + 46, '500', 13, 11, W - 2 * PAD, '#475569', 'center');
+            dYaz_(c, 'Aykent Sitesi aidat takip sistemi', W / 2, yF + 68, '500', 12, 11, W - 2 * PAD, '#64748b', 'center');
+            return cv;
+        }
+
+        // Görüntüyü önceden hazırlarız ki paylaş düğmesine basınca iPhone/Android paylaşımı hemen açılabilsin.
+        function durumDosyasiHazirla_(sonra) {
+            if(!sonPanelVerisi) return;
+            try {
+                var cv = durumGoruntusuCiz_(sonPanelVerisi);
+                cv.toBlob(function(blob) {
+                    if(!blob) return;
+                    try { durumDosya = new File([blob], 'aidat-durumu.png', {type: 'image/png'}); } catch(e) { durumDosya = blob; }
+                    if(typeof sonra === 'function') sonra();
+                }, 'image/png');
+            } catch(e) { durumDosya = null; }
+        }
+
+        function durumOzetMetni_(d) {
+            var s = 'Merhaba, ' + basHarfBuyuk_(d.blok) + ' · Daire ' + d.daire + ' için panelde şunu görüyorum:\n' +
+                etiketDuzelt_(d.etiketOdenen) + ': ' + temizleKurus(d.odenenYil) + '\n' +
+                etiketDuzelt_(d.etiketBorc) + ': ' + (d.borcYilRaw > 0 ? temizleKurus(d.borcYil) : '0 TL') + '\n' +
+                etiketDuzelt_(d.etiketDevir) + ': ' + (d.devirRaw > 0 ? temizleKurus(d.devir) : 'Borç yok') + '\n' +
+                'Toplam borç: ' + (d.toplamBorcRaw > 0 ? temizleKurus(d.toplamBorc) : 'Borç yok') + '\n' +
+                'Son güncelleme: ' + d.guncellemeTarihi;
+            var not = (d.notlar || '').replace(/\s+/g, ' ').trim();
+            if(not && not !== '0') s += '\nNot: ' + (not.length > 200 ? not.slice(0, 200) + '…' : not);
+            return s;
+        }
+
+        function durumOverlayAc_() {
+            var ov = document.getElementById('goruntu-ov');
+            if(!ov || !durumDosya) return;
+            if(durumUrl) { try { URL.revokeObjectURL(durumUrl); } catch(e) {} }
+            durumUrl = URL.createObjectURL(durumDosya);
+            document.getElementById('goruntu-img').src = durumUrl;
+            document.getElementById('goruntu-indir').href = durumUrl;
+            var wa = document.getElementById('goruntu-wa');
+            var hane = sonPanelVerisi ? sonPanelVerisi.whatsappNo.replace(/[^0-9]/g, '') : '';
+            if(hane && hane !== '0' && hane.length >= 8) {
+                wa.href = 'https://wa.me/' + hane + '?text=' + encodeURIComponent(durumOzetMetni_(sonPanelVerisi));
+                wa.hidden = false;
+            } else {
+                wa.hidden = true;
+            }
+            ov.hidden = false;
+            document.getElementById('goruntu-kapat').focus();
+        }
+
+        function durumOverlayKapat_() {
+            var ov = document.getElementById('goruntu-ov');
+            if(ov) ov.hidden = true;
+            var img = document.getElementById('goruntu-img');
+            if(img) img.removeAttribute('src');
+            if(durumUrl) { try { URL.revokeObjectURL(durumUrl); } catch(e) {} durumUrl = ''; }
+            var btn = document.getElementById('goruntu-btn');
+            if(btn) btn.focus();
+        }
+
+        function durumuPaylas_() {
+            if(!sonPanelVerisi) return;
+            if(!durumDosya) { durumDosyasiHazirla_(durumuPaylas_); return; }
+            var veri = {files: [durumDosya], title: 'Aidat durumum', text: 'Aidat panelinde gördüğüm durum.'};
+            if(navigator.share && navigator.canShare && navigator.canShare({files: [durumDosya]})) {
+                navigator.share(veri).catch(function(e) {
+                    if(e && e.name === 'AbortError') return;   // kullanıcı paylaşımı kapattı
+                    durumOverlayAc_();
+                });
+            } else {
+                durumOverlayAc_();
+            }
+        }
+
+        (function durumDugmeleriniBagla_() {
+            function bagla() {
+                var btn = document.getElementById('goruntu-btn');
+                var kapat = document.getElementById('goruntu-kapat');
+                var ov = document.getElementById('goruntu-ov');
+                if(!btn || !kapat || !ov) return;
+                btn.addEventListener('click', durumuPaylas_);
+                kapat.addEventListener('click', durumOverlayKapat_);
+                ov.addEventListener('click', function(e) { if(e.target === ov) durumOverlayKapat_(); });
+                document.addEventListener('keydown', function(e) { if(e.key === 'Escape' && !ov.hidden) durumOverlayKapat_(); });
             }
             if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bagla);
             else bagla();
